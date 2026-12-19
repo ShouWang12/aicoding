@@ -1,6 +1,6 @@
 export type LlmProvider = 'ollama' | 'lmstudio';
 export type ImageProvider = 'comfyui' | 'webui';
-export type View = 'chat' | 'image' | 'gallery';
+export type View = 'chat' | 'image' | 'video' | 'gallery';
 
 export interface ModelInfo {
   id: string;
@@ -47,6 +47,16 @@ export interface AppSettings {
     comfySampler: string;
     webUiSampler: string;
   };
+  video: {
+    negativePrompt: string;
+    width: number;
+    height: number;
+    frames: number;
+    fps: number;
+    steps: number;
+    cfg: number;
+    seed: number;
+  };
 }
 
 export interface GeneratedImage {
@@ -67,5 +77,26 @@ export interface GeneratedImage {
 
 export interface ImageGenerationResult {
   images: string[];
+  seed: number;
+}
+
+export interface GeneratedVideo {
+  id: string;
+  dataUrl: string;
+  mime: string;
+  prompt: string;
+  negativePrompt: string;
+  width: number;
+  height: number;
+  frames: number;
+  fps: number;
+  steps: number;
+  cfg: number;
+  seed: number;
+  createdAt: number;
+}
+
+export interface VideoGenerationResult {
+  videos: { dataUrl: string; mime: string }[];
   seed: number;
 }

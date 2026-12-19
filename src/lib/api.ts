@@ -4,6 +4,7 @@ import type {
   ImageProvider,
   LlmProvider,
   ModelInfo,
+  VideoGenerationResult,
 } from '../types';
 
 async function errorFromResponse(response: Response) {
@@ -91,6 +92,28 @@ export async function generateImage(payload: {
   sampler: string;
 }): Promise<ImageGenerationResult> {
   const response = await fetch('/api/image/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw new Error(await errorFromResponse(response));
+  return response.json();
+}
+
+export async function generateVideo(payload: {
+  baseUrl: string;
+  workflow: Record<string, unknown>;
+  prompt: string;
+  negativePrompt: string;
+  width: number;
+  height: number;
+  frames: number;
+  fps: number;
+  steps: number;
+  cfg: number;
+  seed: number;
+}): Promise<VideoGenerationResult> {
+  const response = await fetch('/api/video/generate', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),

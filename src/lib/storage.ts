@@ -27,6 +27,16 @@ export const defaultSettings: AppSettings = {
     comfySampler: 'euler',
     webUiSampler: 'Euler a',
   },
+  video: {
+    negativePrompt: '低质量，模糊，闪烁，变形，水印，文字',
+    width: 832,
+    height: 480,
+    frames: 49,
+    fps: 16,
+    steps: 30,
+    cfg: 6,
+    seed: -1,
+  },
 };
 
 export function loadSettings(): AppSettings {
@@ -36,6 +46,7 @@ export function loadSettings(): AppSettings {
     return {
       llm: { ...defaultSettings.llm, ...saved.llm },
       image: { ...defaultSettings.image, ...saved.image },
+      video: { ...defaultSettings.video, ...saved.video },
     };
   } catch {
     return defaultSettings;

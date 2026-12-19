@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Film,
   Image as ImageIcon,
   Images,
   MessageSquare,
@@ -11,12 +12,14 @@ import Chat from './components/Chat';
 import Gallery from './components/Gallery';
 import ImageStudio from './components/ImageStudio';
 import SettingsModal from './components/SettingsModal';
+import VideoStudio from './components/VideoStudio';
 import { loadSettings, saveSettings } from './lib/storage';
 import type { AppSettings, View } from './types';
 
 const navigation = [
   { id: 'chat' as View, label: '对话', icon: MessageSquare },
   { id: 'image' as View, label: '绘画', icon: ImageIcon },
+  { id: 'video' as View, label: '视频', icon: Film },
   { id: 'gallery' as View, label: '图库', icon: Images },
 ];
 
@@ -83,6 +86,9 @@ export default function App() {
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenGallery={() => setView('gallery')}
           />
+        )}
+        {view === 'video' && (
+          <VideoStudio settings={settings} onChange={updateSettings} onOpenSettings={() => setSettingsOpen(true)} />
         )}
         {view === 'gallery' && <Gallery onCreate={() => setView('image')} />}
       </main>

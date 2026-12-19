@@ -1,15 +1,20 @@
-import type { GeneratedImage } from '../types';
+import type { GeneratedImage, GeneratedVideo } from '../types';
 
 const DB_NAME = 'loom-local-ai';
 const STORE_NAME = 'images';
+const VIDEO_STORE_NAME = 'videos';
 
 function openDatabase(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
+    const request = indexedDB.open(DB_NAME, 2);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         const store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        store.createIndex('createdAt', 'createdAt');
+      }
+      if (!db.objectStoreNames.contains(VIDEO_STORE_NAME)) {
+        const store = db.createObjectStore(VIDEO_STORE_NAME, { keyPath: 'id' });
         store.createIndex('createdAt', 'createdAt');
       }
     };
@@ -47,5 +52,27 @@ export async function deleteImage(id: string) {
     transaction.objectStore(STORE_NAME).delete(id);
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+export async function saveVideo(video: GeneratedVideo) {
+  const db = await openDatabase();
+  return new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(VIDEO_STORE_NAME, 'readwrite');
+    transaction.objectStore(VIDEO_STORE_NAME).put(video);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
+export async function listVideos(): Promise<GeneratedVideo[]> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(VIDEO_STORE_NAME, 'readonly').objectStore(VIDEO_STORE_NAME).getAll();
+    request.onsuccess = () => {
+      const videos = request.result as GeneratedVideo[];
+      resolve(videos.sort((a, b) => b.createdAt - a.createdAt));
+    };
+    request.onerror = () => reject(request.error);
   });
 }

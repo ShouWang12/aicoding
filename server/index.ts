@@ -329,6 +329,164 @@ app.post('/api/image/generate', async (req, res) => {
   throw new Error('等待 ComfyUI 生成结果超时，请在 ComfyUI 中查看任务状态');
 });
 
+interface ComfyVideoNode {
+  class_type?: string;
+  inputs?: Record<string, unknown>;
+  _meta?: { title?: string };
+}
+
+interface ComfyVideoFile extends ComfyImage {
+  format?: string;
+}
+
+function replaceWorkflowTokens(value: unknown, replacements: Record<string, string | number>): unknown {
+  if (typeof value === 'string') {
+    const exactToken = value.match(/^\{\{([a-z_]+)\}\}$/)?.[1];
+    if (exactToken && Object.prototype.hasOwnProperty.call(replacements, exactToken)) return replacements[exactToken];
+    return Object.entries(replacements).reduce((text, [token, replacement]) => {
+      return text.replaceAll(`{{${token}}}`, String(replacement));
+    }, value);
+  }
+  if (Array.isArray(value)) return value.map((item) => replaceWorkflowTokens(item, replacements));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, replaceWorkflowTokens(item, replacements)]));
+  }
+  return value;
+}
+
+function prepareVideoWorkflow(source: Record<string, ComfyVideoNode>, parameters: Record<string, string | number>) {
+  const workflow = replaceWorkflowTokens(source, parameters) as Record<string, ComfyVideoNode>;
+  const positiveNodes = new Set<string>();
+  const negativeNodes = new Set<string>();
+  for (const node of Object.values(workflow)) {
+    if (Array.isArray(node.inputs?.positive)) positiveNodes.add(String(node.inputs.positive[0]));
+    if (Array.isArray(node.inputs?.negative)) negativeNodes.add(String(node.inputs.negative[0]));
+  }
+
+  for (const [id, node] of Object.entries(workflow)) {
+    if (!node.inputs) continue;
+    const inputs = node.inputs;
+    const classType = node.class_type || '';
+    const title = node._meta?.title?.toLowerCase() || '';
+    if ('text' in inputs) {
+      if (negativeNodes.has(id) || title.includes('negative')) inputs.text = parameters.negative_prompt;
+      else if (positiveNodes.has(id) || title.includes('positive')) inputs.text = parameters.prompt;
+    }
+    if ('seed' in inputs) inputs.seed = parameters.seed;
+    if ('noise_seed' in inputs) inputs.noise_seed = parameters.seed;
+    if ('steps' in inputs) inputs.steps = parameters.steps;
+    if ('cfg' in inputs) inputs.cfg = parameters.cfg;
+    if (/Latent|Video/i.test(classType)) {
+      if ('width' in inputs) inputs.width = parameters.width;
+      if ('height' in inputs) inputs.height = parameters.height;
+      if ('length' in inputs) inputs.length = parameters.frames;
+      if ('num_frames' in inputs) inputs.num_frames = parameters.frames;
+    }
+    if ('frame_rate' in inputs) inputs.frame_rate = parameters.fps;
+    if ('fps' in inputs && /Video|VHS/i.test(classType)) inputs.fps = parameters.fps;
+  }
+  return workflow;
+}
+
+function isVideoFile(file: ComfyVideoFile) {
+  return Boolean(file.format?.startsWith('video/')) || /\.(mp4|webm|mov|m4v|mkv)$/i.test(file.filename);
+}
+
+function videoMime(file: ComfyVideoFile, responseMime: string) {
+  if (responseMime.startsWith('video/')) return responseMime;
+  const extension = file.filename.split('.').pop()?.toLowerCase();
+  const mimeTypes: Record<string, string> = {
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+    mkv: 'video/x-matroska',
+    m4v: 'video/mp4',
+  };
+  return mimeTypes[extension || ''] || 'video/mp4';
+}
+
+app.post('/api/video/generate', async (req, res) => {
+  const { prompt, workflow: sourceWorkflow } = req.body;
+  if (!String(prompt || '').trim()) {
+    res.status(400).json({ error: '请输入视频提示词' });
+    return;
+  }
+  if (!sourceWorkflow || typeof sourceWorkflow !== 'object' || Array.isArray(sourceWorkflow) || Object.keys(sourceWorkflow).length === 0) {
+    res.status(400).json({ error: '请导入 ComfyUI API Format 视频工作流' });
+    return;
+  }
+  const nodes = Object.values(sourceWorkflow) as ComfyVideoNode[];
+  if (nodes.some((node) => !node || typeof node !== 'object' || Array.isArray(node) || typeof node.class_type !== 'string' || !node.inputs || typeof node.inputs !== 'object' || Array.isArray(node.inputs))) {
+    res.status(400).json({ error: '工作流节点格式无效，请使用 ComfyUI 导出的 API Format JSON' });
+    return;
+  }
+
+  const baseUrl = normalizeBaseUrl(req.body.baseUrl);
+  const seed = Math.round(numeric(req.body.seed, Math.floor(Math.random() * 4294967295), 0, 4294967295));
+  const parameters = {
+    prompt: String(prompt),
+    negative_prompt: String(req.body.negativePrompt || ''),
+    seed,
+    width: dimension(req.body.width, 832),
+    height: dimension(req.body.height, 480),
+    frames: Math.round(numeric(req.body.frames, 49, 1, 1024)),
+    fps: Math.round(numeric(req.body.fps, 16, 1, 60)),
+    steps: Math.round(numeric(req.body.steps, 30, 1, 150)),
+    cfg: numeric(req.body.cfg, 6, 1, 30),
+  };
+  const workflow = prepareVideoWorkflow(sourceWorkflow, parameters);
+
+  const queueResponse = await fetchChecked(`${baseUrl}/prompt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: workflow, client_id: randomUUID() }),
+  }, 30000);
+  const queueData = await queueResponse.json();
+  const promptId = queueData.prompt_id;
+  if (!promptId) throw new Error(queueData.error?.message || 'ComfyUI 未接受视频任务');
+
+  const deadline = Date.now() + 1800000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    const historyResponse = await fetchChecked(`${baseUrl}/history/${promptId}`);
+    const history = await historyResponse.json();
+    const entry = history[promptId];
+    if (!entry) continue;
+    if (entry.status?.status_str === 'error') {
+      throw new Error(`ComfyUI 视频生成失败：${JSON.stringify(entry.status.messages || []).slice(0, 500)}`);
+    }
+
+    const files = Object.values(entry.outputs || {}).flatMap((output) => {
+      const result = output as { videos?: ComfyVideoFile[]; gifs?: ComfyVideoFile[]; images?: ComfyVideoFile[] };
+      return [...(result.videos || []), ...(result.gifs || []), ...(result.images || [])];
+    }).filter(isVideoFile);
+    const uniqueFiles = files.filter((file, index) => {
+      const key = `${file.type}/${file.subfolder}/${file.filename}`;
+      return files.findIndex((item) => `${item.type}/${item.subfolder}/${item.filename}` === key) === index;
+    });
+    if (uniqueFiles.length === 0) {
+      if (entry.status?.completed) {
+        throw new Error('任务已完成，但没有检测到视频输出。请确认工作流包含 SaveVideo 或 VHS_VideoCombine 节点');
+      }
+      continue;
+    }
+
+    const videos = await Promise.all(uniqueFiles.map(async (file) => {
+      const query = new URLSearchParams({
+        filename: file.filename,
+        subfolder: file.subfolder || '',
+        type: file.type || 'output',
+      });
+      const videoResponse = await fetchChecked(`${baseUrl}/view?${query}`, undefined, 120000);
+      const buffer = Buffer.from(await videoResponse.arrayBuffer());
+      const mime = videoMime(file, videoResponse.headers.get('content-type') || '');
+      return { dataUrl: `data:${mime};base64,${buffer.toString('base64')}`, mime };
+    }));
+    res.json({ videos, seed });
+    return;
+  }
+  throw new Error('等待 ComfyUI 视频结果超时，请在 ComfyUI 中查看任务状态');
+});
+
 app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error(error);
   if (res.headersSent) {

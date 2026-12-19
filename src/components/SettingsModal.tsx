@@ -81,7 +81,7 @@ export default function SettingsModal({ settings, onChange, onClose }: Props) {
             <MessageSquare size={17} /> 语言模型
           </button>
           <button className={tab === 'image' ? 'active' : ''} onClick={() => setTab('image')}>
-            <ImageIcon size={17} /> 绘画模型
+            <ImageIcon size={17} /> 绘画与视频
           </button>
         </div>
 
@@ -151,7 +151,7 @@ export default function SettingsModal({ settings, onChange, onClose }: Props) {
               <div className="connection-card">
                 <div className="connection-heading">
                   <div className="provider-logo comfy">C</div>
-                  <div><h3>ComfyUI</h3><p>默认端口 8188 · 自动读取 Checkpoint 列表</p></div>
+                  <div><h3>ComfyUI</h3><p>默认端口 8188 · 绘画与视频共用此服务</p></div>
                 </div>
                 <label className="field-label">服务地址</label>
                 <div className="endpoint-row">
@@ -168,7 +168,7 @@ export default function SettingsModal({ settings, onChange, onClose }: Props) {
                   ><PlugZap size={15} /> 检查连接</button>
                 </div>
                 {renderTest('comfyui')}
-                <p className="field-hint">请确保模型已放入 ComfyUI 的 models/checkpoints 目录。</p>
+                <p className="field-hint">绘画模型放入 models/checkpoints；视频模型和节点由导入的 API 工作流决定。</p>
               </div>
 
               <div className="connection-card">
